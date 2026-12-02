@@ -49,7 +49,7 @@ There are two ways to install. Both do exactly the same thing, so pick one.
 
 #### Quick install (one line)
 
-1. Open the **Start** menu, type `powershell` and press **Enter**. Command Prompt (`cmd`) works too.
+1. Open the **Start** menu, type `powershell` and press **Enter**. Command Prompt (`cmd`) works too. Don't use a terminal inside Claude Desktop (or ask Claude Code there to run it): Windows would put the profile's files in Claude's private app folder, and the shortcuts would show a blank icon and not open. The installer stops with a message if it detects this.
 2. Copy this line, paste it into the window (**Ctrl+V** or right-click) and press **Enter**:
 
    ```powershell
@@ -112,7 +112,7 @@ powershell -ExecutionPolicy Bypass -File $cp -Uninstall -Name Work -RemoveData  
 powershell -ExecutionPolicy Bypass -File $cp -Name Work -OpenUrl "claude://..."   # send a sign-in link to this profile
 ```
 
-Close the profile window (and quit it from the system tray) before uninstalling.
+Close the profile window (and quit it from the system tray) before uninstalling. Run these commands from PowerShell opened from the Start menu, not from a terminal inside Claude Desktop (see [Install a profile](#install-windows)).
 
 After changing a color, open the profile from its shortcut again. If you pinned it to the taskbar, unpin and re-pin it, because Windows caches pinned icons.
 

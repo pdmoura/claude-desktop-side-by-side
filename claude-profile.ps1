@@ -138,6 +138,26 @@ function Remove-LegacySync {
   if ($removed) { Write-Host '  Removed the old claude-sync command (replaced by /handoff).' }
 }
 
+# A PowerShell started from inside a Microsoft Store app (for example a terminal or Claude Code in Claude Desktop)
+# can have its AppData writes redirected into that app's private %LOCALAPPDATA%\Packages\<app>\LocalCache folder,
+# even though it has no package identity. The installed launcher and icon would then exist only for that app, and
+# the shortcuts (opened by Explorer) would show a blank icon and do nothing. Detect it by writing a marker folder.
+function Assert-RealAppData {
+  $name   = "ClaudeProfiles-probe-$PID"
+  $probe  = Join-Path $env:LOCALAPPDATA $name
+  New-Item -ItemType Directory -Force -Path $probe | Out-Null
+  try {
+    $app = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Packages') -Directory -ErrorAction SilentlyContinue |
+           Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName "LocalCache\Local\$name") } |
+           Select-Object -First 1 -ExpandProperty Name
+  } finally { Remove-Item -LiteralPath $probe -Force -ErrorAction SilentlyContinue }
+  if ($app) {
+    throw ("This PowerShell is running inside a Microsoft Store app ($app), for example a terminal in Claude Desktop. " +
+           "Windows would put the profile's files in that app's private folder, where the shortcuts can't find them. " +
+           "Open PowerShell from the Start menu and run this command there.")
+  }
+}
+
 function Get-Claude {
   $pkg = Get-AppxPackage -Name 'Claude' -ErrorAction SilentlyContinue |
          Where-Object { $_.Publisher -like '*Anthropic*' } | Select-Object -First 1
@@ -289,6 +309,7 @@ function New-Shortcut([string]$path) {
 switch ($PSCmdlet.ParameterSetName) {
 
   'Install' {
+    Assert-RealAppData
     $hue = 0.0
     if ($Colors.Contains($Color.ToLower())) { $hue = $Colors[$Color.ToLower()] }
     elseif (-not [double]::TryParse($Color, [ref]$hue)) {
@@ -335,6 +356,7 @@ switch ($PSCmdlet.ParameterSetName) {
   }
 
   'Uninstall' {
+    Assert-RealAppData
     if ((Get-ProfileProcessIds $DataDir).Count) { throw "Close the Claude ($Name) window first (also quit it from the system tray)." }
     foreach ($l in $Links) { Remove-Item -LiteralPath $l -Force -ErrorAction SilentlyContinue }
     Remove-Item -LiteralPath $ProfileDir -Recurse -Force -ErrorAction SilentlyContinue
