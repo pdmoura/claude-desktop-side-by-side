@@ -49,7 +49,7 @@ Há duas formas de instalar. As duas fazem exatamente a mesma coisa, então esco
 
 #### Instalação rápida (uma linha)
 
-1. Abra o menu **Iniciar**, digite `powershell` e aperte **Enter**. O Prompt de Comando (`cmd`) também funciona.
+1. Abra o menu **Iniciar**, digite `powershell` e aperte **Enter**. O Prompt de Comando (`cmd`) também funciona. Não use um terminal dentro do Claude Desktop (nem peça para o Claude Code de lá rodar o comando): o Windows colocaria os arquivos do perfil na pasta privada do app Claude, e os atalhos ficariam com o ícone em branco e não abririam. O instalador para com uma mensagem se detectar isso.
 2. Copie esta linha, cole na janela (**Ctrl+V** ou botão direito do mouse) e aperte **Enter**:
 
    ```powershell
@@ -112,7 +112,7 @@ powershell -ExecutionPolicy Bypass -File $cp -Uninstall -Name Trabalho -RemoveDa
 powershell -ExecutionPolicy Bypass -File $cp -Name Trabalho -OpenUrl "claude://..."   # enviar um link de login para esse perfil
 ```
 
-Feche a janela do perfil (e saia dele pela bandeja do sistema) antes de desinstalar.
+Feche a janela do perfil (e saia dele pela bandeja do sistema) antes de desinstalar. Rode esses comandos no PowerShell aberto pelo menu Iniciar, não em um terminal dentro do Claude Desktop (veja [Instalar um perfil](#install-windows)).
 
 Depois de mudar a cor, abra o perfil pelo atalho de novo. Se você fixou o perfil na barra de tarefas, desafixe e fixe de novo, porque o Windows guarda em cache os ícones fixados.
 
