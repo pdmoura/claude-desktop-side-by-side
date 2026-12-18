@@ -97,8 +97,8 @@ The installer also copies the scripts to `%LOCALAPPDATA%\ClaudeProfiles\` and se
 
 - Open each account from its shortcut. The main app and all profiles can run at the same time.
 - **Taskbar:** a few seconds after opening, the profile's taskbar button switches to its color and separates from the main Claude button.
-- **Pin it:** open the **Start** menu, right-click **Claude (Work)** and choose **Pin to taskbar** (or drag the desktop shortcut onto the taskbar). The pin keeps the color and opens that profile. While the profile is open, its window has its own colored button next to the pin. Don't pin the running window's button itself: that pin would not open the profile.
-- **Installed with an earlier version?** If a terminal window stays open while a profile runs, run the install line again with the same name and color: it updates the shortcuts. Then unpin the profile and pin it again from the Start menu as above.
+- **Pin it:** while the profile is open, right-click its colored button on the taskbar and choose **Pin to taskbar**. Or open the **Start** menu, right-click **Claude (Work)** and choose **Pin to taskbar** (or drag the desktop shortcut onto the taskbar). The pin keeps the color, opens that profile, and the profile's windows show under it.
+- **Installed with an earlier version?** If a terminal window stays open while a profile runs, run the install line again with the same name and color: it updates the shortcuts. Then unpin the profile (and any orange Claude pin you made from its window, which opens the main app) and pin it again as above.
 - If a profile window was opened some other way (not via its shortcut or pin), it may show the default icon. Open it from the shortcut again to fix it.
 
 ### Other commands

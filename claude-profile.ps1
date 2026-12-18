@@ -64,7 +64,7 @@ if ($Name) {
   $ProfileDir = Join-Path $Root $Name                        # icon lives here
   $IconPath   = Join-Path $ProfileDir 'icon.ico'
   $DataDir    = Join-Path $env:APPDATA $ProfileId
-  $AppId      = "ClaudeProfiles.$Name.Window"                # taskbar identity (no shortcut may carry it, see BrandWindows)
+  $AppId      = "ClaudeProfiles.$Name.Profile"               # taskbar identity of its windows and shortcuts, see BrandWindows
   $LinkName   = "Claude ($Name).lnk"
   $Links      = @(
     (Join-Path ([Environment]::GetFolderPath('Desktop')) $LinkName),
@@ -273,10 +273,16 @@ function Get-ClaudeBuild {
 # Claude Desktop updates itself in the background (after some idle time). Windows then closes every Claude window,
 # this profile's too, but only the main app reopens itself. Wait while the profile runs; once it has closed, report
 # whether Claude's build changed within the next ~2 minutes: then an update closed it, not the user.
+# Meanwhile, give the profile's identity to windows Claude opens later (a second window, or a main window that
+# shows up after the first ones): without it Windows puts them under the main Claude button, in orange.
 function Test-ClosedByUpdate {
   $build = Get-ClaudeBuild
-  while ((Get-ProfileProcessIds $DataDir).Count) {
-    Start-Sleep -Seconds 15
+  $pids = Get-ProfileProcessIds $DataDir
+  for ($tick = 1; $pids.Count; $tick++) {
+    Start-Sleep -Seconds 3
+    [void][ClaudeProfilesNative]::BrandWindows($pids, $AppId, $IconPath)
+    if ($tick % 5) { continue }                                # every 15 s: still open? Claude updated?
+    $pids = Get-ProfileProcessIds $DataDir
     $now = Get-ClaudeBuild
     if ($now) { $build = $now }                                # an update staged while running doesn't count
   }
@@ -360,6 +366,8 @@ public static class ClaudeProfilesNative {
   delegate bool EnumProc(IntPtr h, IntPtr l);
   [DllImport("shell32.dll")] static extern int SHGetPropertyStoreForWindow(IntPtr h, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out IPropertyStore ps);
   [DllImport("ole32.dll")] static extern int PropVariantClear(ref PROPVARIANT pv);
+  [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+  static extern int SHGetPropertyStoreFromParsingName(string path, IntPtr bc, int flags, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out IPropertyStore ps);
   [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
@@ -377,6 +385,30 @@ public static class ClaudeProfilesNative {
     PropVariantClear(ref v);
   }
 
+  static string GetStr(IPropertyStore ps, uint pid) {
+    var k = new PROPERTYKEY { fmtid = AUM, pid = pid };
+    PROPVARIANT v;
+    if (ps.GetValue(ref k, out v) != 0) return null;
+    string s = v.vt == 31 ? Marshal.PtrToStringUni(v.p) : null;
+    PropVariantClear(ref v);
+    return s;
+  }
+
+  // The same AppUserModel.ID on a shortcut ties the profile's windows to it: pinning a window pins this shortcut
+  // (its icon, and it opens the profile), and the windows show under that pin.
+  public static int SetShortcutId(string lnk, string appId) {
+    Guid iid = typeof(IPropertyStore).GUID;
+    IPropertyStore ps;
+    int hr = SHGetPropertyStoreFromParsingName(lnk, IntPtr.Zero, 2, ref iid, out ps);   // GPS_READWRITE
+    if (hr != 0) return hr;
+    SetStr(ps, 5, appId);
+    hr = ps.Commit();
+    Marshal.ReleaseComObject(ps);
+    return hr;
+  }
+
+  static string iconPath; static IntPtr bigIcon, smallIcon;
+
   public static int BrandWindows(uint[] pids, string appId, string icon) {
     var set = new HashSet<uint>(pids);
     var wins = new List<IntPtr>();
@@ -385,19 +417,24 @@ public static class ClaudeProfilesNative {
       if (set.Contains(pid) && IsWindowVisible(h) && GetWindowTextLength(h) > 0 && GetWindow(h, 4) == IntPtr.Zero) wins.Add(h);
       return true;
     }, IntPtr.Zero);
-    IntPtr big   = LoadImage(IntPtr.Zero, icon, 1, GetSystemMetrics(11), GetSystemMetrics(12), 0x10);
-    IntPtr small = LoadImage(IntPtr.Zero, icon, 1, GetSystemMetrics(49), GetSystemMetrics(50), 0x10);
+    if (iconPath != icon) {                                       // loaded once: this runs every few seconds
+      iconPath = icon;
+      bigIcon   = LoadImage(IntPtr.Zero, icon, 1, GetSystemMetrics(11), GetSystemMetrics(12), 0x10);
+      smallIcon = LoadImage(IntPtr.Zero, icon, 1, GetSystemMetrics(49), GetSystemMetrics(50), 0x10);
+    }
+    IntPtr big = bigIcon, small = smallIcon;
     foreach (var h in wins) {
       Guid iid = typeof(IPropertyStore).GUID;
       IPropertyStore ps;
       if (SHGetPropertyStoreForWindow(h, ref iid, out ps) == 0) {
-        // Only the AppUserModel.ID is set. Any relaunch target for this ID - the RelaunchCommand/
-        // RelaunchIconResource window properties, or a shortcut carrying the same ID - makes newer
-        // Windows 11 builds resolve the button icon through the Store (MSIX) Claude package, which
-        // fails and shows a blank page. Without one, the taskbar uses the WM_SETICON icon below.
-        SetStr(ps, 5, appId);         // AppUserModel.ID -> own taskbar button
-        ps.Commit();
+        bool done = GetStr(ps, 5) == appId;                       // already branded
+        // Only the AppUserModel.ID is set; the profile's shortcuts carry the same ID (SetShortcutId), so the
+        // taskbar takes the button icon and the pin from them. Relaunch properties on the window are not set:
+        // they made Windows 11 resolve the icon through the Store (MSIX) Claude package and show a blank page.
+        // The taskbar picks the icon when the button appears: a window branded after that stays orange.
+        if (!done) { SetStr(ps, 5, appId); ps.Commit(); }           // AppUserModel.ID -> own taskbar button
         Marshal.ReleaseComObject(ps);
+        if (done) continue;
       }
       SendMessage(h, 0x80, (IntPtr)1, big);     // WM_SETICON big
       SendMessage(h, 0x80, IntPtr.Zero, small); // WM_SETICON small
@@ -415,6 +452,8 @@ function New-Shortcut([string]$path, [bool]$windowless) {
   $s.IconLocation = $IconPath
   $s.Description  = "Claude Desktop - $Name profile"
   $s.Save()
+  $hr = [ClaudeProfilesNative]::SetShortcutId($path, $AppId)
+  if ($hr -ne 0) { Write-Warning "Couldn't tie $path to the profile's windows (0x$($hr.ToString('X8'))): pinning a running window may pin the main Claude app." }
 }
 
 switch ($PSCmdlet.ParameterSetName) {
