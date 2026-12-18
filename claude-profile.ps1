@@ -56,6 +56,7 @@ $ErrorActionPreference = 'Stop'
 
 $Root       = Join-Path $env:LOCALAPPDATA 'ClaudeProfiles'
 $ScriptCopy = Join-Path $Root 'claude-profile.ps1'
+$Launcher   = Join-Path $Root 'claude-profile.exe'           # windowless starter for the shortcuts, see Install-Launcher
 $Colors     = [ordered]@{ red = 0; orange = 25; yellow = 50; green = 140; teal = 180; blue = 210; indigo = 240; purple = 270; pink = 330 }
 
 if ($Name) {
@@ -100,6 +101,90 @@ function Install-CliCommand {
   ) | Set-Content -LiteralPath $launcher -Encoding ASCII
   New-Item -ItemType Directory -Force -Path $CliConfig | Out-Null
   Write-Host "  CLI       : $CliName  (works in PowerShell and CMD; first run asks you to log in)"
+}
+
+# The shortcuts start this script through claude-profile.exe, a small program built here with the C# compiler that
+# comes with Windows (.NET Framework). powershell.exe is a console program: started from a shortcut, it opens a
+# console window before it can hide it, and with Windows Terminal as the default terminal that window stays open
+# for as long as this script runs (all the time the profile is open), and Claude Desktop writes its logs into it.
+# claude-profile.exe is a windowed program that starts PowerShell with a console that has no window (CREATE_NO_WINDOW),
+# so nothing opens or flashes. It only runs claude-profile.ps1 from its own folder, with the arguments it was given.
+$LauncherSource = @'
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+
+static class ClaudeProfileLauncher {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct StartupInfo {
+    public int cb; public string reserved, desktop, title;
+    public int x, y, width, height, xChars, yChars, fill, flags; public short show, reserved2;
+    public IntPtr reserved3, stdIn, stdOut, stdErr;
+  }
+  struct ProcessInfo { public IntPtr process, thread; public int processId, threadId; }
+
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+  static extern bool CreateProcess(string app, StringBuilder cmd, IntPtr pa, IntPtr ta, bool inherit, uint flags,
+                                   IntPtr env, string dir, ref StartupInfo si, out ProcessInfo pi);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int MessageBox(IntPtr w, string text, string title, uint type);
+
+  [STAThread]
+  static int Main() {
+    // The arguments exactly as they were written (quotes included): everything after this program's own path.
+    string line = Environment.CommandLine.TrimStart();
+    int end = line.StartsWith("\"") ? line.IndexOf('"', 1) + 1 : line.IndexOf(' ');
+    string args = (end <= 0 || end >= line.Length) ? "" : line.Substring(end).Trim();
+    if (args == "/check") return 0;                              // the installer checks that Windows lets it run
+    if (args == "") {
+      MessageBox(IntPtr.Zero, "Open a Claude profile from its shortcut, or run: claude-profile.exe -Name <profile>", "Claude profile", 0x40);
+      return 1;
+    }
+    string ps = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
+    string folder = AppDomain.CurrentDomain.BaseDirectory;
+    string script = Path.Combine(folder, "claude-profile.ps1");
+    var cmd = new StringBuilder("\"" + ps + "\" -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File \"" + script + "\" " + args);
+    var si = new StartupInfo(); si.cb = Marshal.SizeOf(si);
+    ProcessInfo pi;
+    // CREATE_NO_WINDOW: a console with no window, so nothing opens or flashes. No handles are passed on, so a
+    // terminal (or WSL) that ran this program doesn't wait for the profile to close. It starts in its own folder,
+    // not in the caller's (from WSL that would be a \\wsl.localhost share, kept by Claude Desktop while it runs).
+    if (!CreateProcess(ps, cmd, IntPtr.Zero, IntPtr.Zero, false, 0x08000000, IntPtr.Zero, folder, ref si, out pi)) {
+      int error = Marshal.GetLastWin32Error();
+      MessageBox(IntPtr.Zero, "Couldn't start PowerShell to open this Claude profile: " + new System.ComponentModel.Win32Exception(error).Message,
+                 "Claude profile", 0x10);
+      return error;
+    }
+    CloseHandle(pi.thread); CloseHandle(pi.process);
+    return 0;
+  }
+}
+'@
+
+# Builds claude-profile.exe and checks that it runs (security software or Smart App Control can block a new program).
+# Returns $false if it can't be used; the shortcuts then start powershell.exe as before.
+function Install-Launcher {
+  $tmp = Join-Path $Root 'claude-profile.new.exe'                # built beside it, swapped in once it has run
+  # Smart App Control blocks unsigned programs it doesn't know. In evaluation mode it lets them run but can switch
+  # itself on later, and the shortcuts would then stop working, so with it on or evaluating, don't use the program.
+  $sac = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy' -ErrorAction SilentlyContinue).VerifiedAndReputablePolicyState
+  if ($sac -eq 1 -or $sac -eq 2) {
+    Write-Warning "Smart App Control is on, so the shortcuts start PowerShell directly, which can leave a terminal window open."
+    return $false
+  }
+  try {
+    Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+    Add-Type -TypeDefinition $LauncherSource -OutputAssembly $tmp -OutputType WindowsApplication
+    $p = Start-Process -FilePath $tmp -ArgumentList '/check' -PassThru -Wait
+    if ($p.ExitCode -ne 0) { throw "it exited with code $($p.ExitCode)" }
+    Move-Item -LiteralPath $tmp -Destination $Launcher -Force
+    $true
+  } catch {
+    Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+    Write-Warning "Couldn't set up claude-profile.exe ($($_.Exception.Message)). The shortcuts will start PowerShell directly, which can leave a terminal window open."
+    $false
+  }
 }
 
 # /handoff: claude-handoff.ps1 plus the Claude Code skill, for the desktop app (.claude) and every CLI account
@@ -323,10 +408,10 @@ public static class ClaudeProfilesNative {
 '@
 }
 
-function New-Shortcut([string]$path) {
+function New-Shortcut([string]$path, [bool]$windowless) {
   $s = (New-Object -ComObject WScript.Shell).CreateShortcut($path)
-  $s.TargetPath   = 'powershell.exe'
-  $s.Arguments    = $LaunchArgs
+  if ($windowless) { $s.TargetPath = $Launcher; $s.Arguments = "-Name `"$Name`"" }
+  else { $s.TargetPath = 'powershell.exe'; $s.Arguments = $LaunchArgs }
   $s.IconLocation = $IconPath
   $s.Description  = "Claude Desktop - $Name profile"
   $s.Save()
@@ -352,7 +437,8 @@ switch ($PSCmdlet.ParameterSetName) {
     [ClaudeProfilesNative]::MakeIcon($src, $hue, $IconPath)
     $src.Dispose()
 
-    foreach ($l in $Links) { New-Shortcut $l }
+    $windowless = Install-Launcher
+    foreach ($l in $Links) { New-Shortcut $l $windowless }
     Write-Host "Profile '$Name' installed."
     Write-Host "  Shortcuts : $($Links -join "`n              ")"
     Write-Host "  Data      : $DataDir$(if ($claude.Package) { "  (Store app: redirected to %LOCALAPPDATA%\Packages\$($claude.Package.PackageFamilyName)\LocalCache\Roaming\$ProfileId)" })"
@@ -385,7 +471,13 @@ switch ($PSCmdlet.ParameterSetName) {
     if (-not $watch.WaitOne(0)) { return }                      # another launcher already watches this profile
     $reopen = Test-ClosedByUpdate
     $watch.ReleaseMutex(); $watch.Dispose()                     # free it before the new launcher takes over
-    if ($reopen) { Start-Process -FilePath 'powershell.exe' -ArgumentList $LaunchArgs -WindowStyle Hidden }
+    if ($reopen) {
+      $started = $false
+      if (Test-Path -LiteralPath $Launcher) {
+        try { Start-Process -FilePath $Launcher -ArgumentList "-Name `"$Name`""; $started = $true } catch { }   # e.g. blocked since install
+      }
+      if (-not $started) { Start-Process -FilePath 'powershell.exe' -ArgumentList $LaunchArgs -WindowStyle Hidden }
+    }
   }
 
   'Uninstall' {

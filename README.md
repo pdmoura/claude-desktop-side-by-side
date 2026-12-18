@@ -29,6 +29,7 @@ No more logging out and back in to switch accounts.
 - Each profile is a separate Claude Desktop instance started with Electron's `--user-data-dir` switch, so it has its **own login, settings and history**. Your normal Claude Desktop is untouched and stays your "main" account.
 - The colored icon is generated **locally** from your own installed Claude app by shifting its hue. Nothing is downloaded.
 - On Windows, the launcher also gives the profile's window its own taskbar identity (AppUserModelID), so it gets its own colored taskbar button.
+- On Windows, the shortcuts start the launcher through `claude-profile.exe`, a 5 KB program that the installer builds with the C# compiler included in Windows. It starts the launcher with no console window, so no terminal window opens or flashes, even when Windows Terminal is the default terminal. If it can't be built, or Windows blocks it (for example with Smart App Control on), the shortcuts start PowerShell directly as before.
 
 ---
 
@@ -97,7 +98,7 @@ The installer also copies the scripts to `%LOCALAPPDATA%\ClaudeProfiles\` and se
 - Open each account from its shortcut. The main app and all profiles can run at the same time.
 - **Taskbar:** a few seconds after opening, the profile's taskbar button switches to its color and separates from the main Claude button.
 - **Pin it:** open the **Start** menu, right-click **Claude (Work)** and choose **Pin to taskbar** (or drag the desktop shortcut onto the taskbar). The pin keeps the color and opens that profile. While the profile is open, its window has its own colored button next to the pin. Don't pin the running window's button itself: that pin would not open the profile.
-- **Pinned with an earlier version?** Unpin it and pin it again from the Start menu as above.
+- **Installed with an earlier version?** If a terminal window stays open while a profile runs, run the install line again with the same name and color: it updates the shortcuts. Then unpin the profile and pin it again from the Start menu as above.
 - If a profile window was opened some other way (not via its shortcut or pin), it may show the default icon. Open it from the shortcut again to fix it.
 
 ### Other commands
@@ -110,6 +111,12 @@ powershell -ExecutionPolicy Bypass -File $cp -Install -Name Work -Color purple  
 powershell -ExecutionPolicy Bypass -File $cp -Uninstall -Name Work                # remove shortcuts, keep login data
 powershell -ExecutionPolicy Bypass -File $cp -Uninstall -Name Work -RemoveData    # remove everything for that profile
 powershell -ExecutionPolicy Bypass -File $cp -Name Work -OpenUrl "claude://..."   # send a sign-in link to this profile
+```
+
+To open a profile from a WSL terminal (the terminal is free again right away):
+
+```bash
+"$(wslpath "$(powershell.exe -NoProfile -Command '[Console]::OutputEncoding = [Text.Encoding]::UTF8; $env:LOCALAPPDATA' | tr -d '\r')")/ClaudeProfiles/claude-profile.exe" -Name Work
 ```
 
 Close the profile window (and quit it from the system tray) before uninstalling. Run these commands from PowerShell opened from the Start menu, not from a terminal inside Claude Desktop (see [Install a profile](#install-windows)).
@@ -176,7 +183,7 @@ claude-handoff -Install                      # add /handoff to every account now
 
 | | Location |
 |---|---|
-| Scripts + icons | `%LOCALAPPDATA%\ClaudeProfiles\` |
+| Scripts, launcher (`claude-profile.exe`) + icons | `%LOCALAPPDATA%\ClaudeProfiles\` |
 | Profile data (Store version) | `%LOCALAPPDATA%\Packages\Claude_<id>\LocalCache\Roaming\Claude-<Name>` (Windows redirects app data for Store apps) |
 | Profile data (classic installer) | `%APPDATA%\Claude-<Name>` |
 | Claude Code conversations, desktop app (every window) | `%USERPROFILE%\.claude\projects` |

@@ -29,6 +29,7 @@ Chega de sair e entrar de novo para trocar de conta.
 - Cada perfil é uma instância separada do Claude Desktop, aberta com a opção `--user-data-dir` do Electron. Por isso cada uma tem **seu próprio login, configurações e histórico**. Seu Claude Desktop normal não é alterado e continua sendo sua conta "principal".
 - O ícone colorido é gerado **no seu computador**, a partir do Claude instalado, mudando o tom da cor. Nada é baixado.
 - No Windows, o atalho também dá à janela do perfil uma identidade própria na barra de tarefas (AppUserModelID), para que ela tenha seu próprio botão colorido.
+- No Windows, os atalhos iniciam o lançador pelo `claude-profile.exe`, um programa de 5 KB que o instalador monta com o compilador C# que já vem no Windows. Ele inicia o lançador sem janela de console, então nenhuma janela de terminal abre ou pisca, mesmo com o Terminal do Windows como terminal padrão. Se ele não puder ser montado, ou o Windows o bloquear (por exemplo, com o Controle Inteligente de Aplicativos ligado), os atalhos iniciam o PowerShell direto, como antes.
 
 ---
 
@@ -97,7 +98,7 @@ O instalador também copia os scripts para `%LOCALAPPDATA%\ClaudeProfiles\` e co
 - Abra cada conta pelo seu atalho. O app principal e todos os perfis podem ficar abertos ao mesmo tempo.
 - **Barra de tarefas:** alguns segundos depois de abrir, o botão do perfil na barra de tarefas muda para a cor dele e se separa do botão do Claude principal.
 - **Fixar:** abra o menu **Iniciar**, clique com o botão direito em **Claude (Work)** e escolha **Fixar na barra de tarefas** (ou arraste o atalho da área de trabalho para a barra de tarefas). O botão fixado mantém a cor e abre aquele perfil. Com o perfil aberto, a janela dele tem seu próprio botão colorido ao lado do botão fixado. Não fixe o botão da própria janela aberta: esse botão fixado não abriria o perfil.
-- **Fixou com uma versão anterior?** Desafixe e fixe de novo pelo menu Iniciar, como acima.
+- **Instalou com uma versão anterior?** Se uma janela de terminal fica aberta enquanto o perfil roda, rode a linha de instalação de novo com o mesmo nome e cor: ela atualiza os atalhos. Depois desafixe o perfil e fixe de novo pelo menu Iniciar, como acima.
 - Se a janela de um perfil for aberta de outro jeito (sem ser pelo atalho ou pelo botão fixado), ela pode aparecer com o ícone padrão. Abra pelo atalho de novo para corrigir.
 
 ### Outros comandos
@@ -110,6 +111,12 @@ powershell -ExecutionPolicy Bypass -File $cp -Install -Name Trabalho -Color purp
 powershell -ExecutionPolicy Bypass -File $cp -Uninstall -Name Trabalho                # remover atalhos, manter o login
 powershell -ExecutionPolicy Bypass -File $cp -Uninstall -Name Trabalho -RemoveData    # remover tudo desse perfil
 powershell -ExecutionPolicy Bypass -File $cp -Name Trabalho -OpenUrl "claude://..."   # enviar um link de login para esse perfil
+```
+
+Para abrir um perfil de um terminal do WSL (o terminal fica livre na hora):
+
+```bash
+"$(wslpath "$(powershell.exe -NoProfile -Command '[Console]::OutputEncoding = [Text.Encoding]::UTF8; $env:LOCALAPPDATA' | tr -d '\r')")/ClaudeProfiles/claude-profile.exe" -Name Trabalho
 ```
 
 Feche a janela do perfil (e saia dele pela bandeja do sistema) antes de desinstalar. Rode esses comandos no PowerShell aberto pelo menu Iniciar, não em um terminal dentro do Claude Desktop (veja [Instalar um perfil](#install-windows)).
@@ -176,7 +183,7 @@ claude-handoff -Install                          # adicionar o /handoff em todas
 
 | | Local |
 |---|---|
-| Scripts e ícones | `%LOCALAPPDATA%\ClaudeProfiles\` |
+| Scripts, lançador (`claude-profile.exe`) e ícones | `%LOCALAPPDATA%\ClaudeProfiles\` |
 | Dados do perfil (versão da Store) | `%LOCALAPPDATA%\Packages\Claude_<id>\LocalCache\Roaming\Claude-<Nome>` (o Windows redireciona os dados de apps da Store) |
 | Dados do perfil (instalador clássico) | `%APPDATA%\Claude-<Nome>` |
 | Conversas do Claude Code no app (todas as janelas) | `%USERPROFILE%\.claude\projects` |
