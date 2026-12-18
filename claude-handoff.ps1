@@ -180,6 +180,7 @@ foreach ($c in $candidates) {
   $windows += [pscustomobject]@{
     Name = $c.Name; Dir = $c.Dir; Sessions = $sessions; Running = $running
     LastAccount = Get-Prop (Read-Json (Join-Path $c.Dir 'config.json')) 'lastKnownAccountUuid'
+    LastOrg = Get-Prop (Read-Json (Join-Path $c.Dir 'config.json')) 'lastActiveOrgUuid'
     Title = if ($c.Name -eq 'Desktop') { 'Claude' } else { "Claude ($($c.Name))" }
   }
 }
@@ -483,14 +484,88 @@ if (-not $targetAccount) { throw "Unknown account '$To'. Run with -List to see t
 
 $targetOrg = ($accounts | Where-Object { $_.AccountId -eq $targetAccount -and $_.OrgId } | Select-Object -First 1).OrgId
 if (-not $targetOrg) {
-  $orgs = @($windows | ForEach-Object { Get-ChildItem (Join-Path $_.Sessions $targetAccount) -Directory -ErrorAction SilentlyContinue } |
-            ForEach-Object { $_.Name } | Sort-Object -Unique)
-  if ($orgs.Count -eq 1) { $targetOrg = $orgs[0] }
+  # (not $orgs: PowerShell names ignore case, so that would be the -Orgs switch)
+  $orgIds = @($windows | ForEach-Object { Get-ChildItem (Join-Path $_.Sessions $targetAccount) -Directory -ErrorAction SilentlyContinue } |
+              ForEach-Object { $_.Name } | Sort-Object -Unique)
+  # Several organizations: the one the account's window had open last
+  $lastOrg = @($windows | Where-Object { $_.LastAccount -eq $targetAccount -and $_.LastOrg -and $orgIds -contains $_.LastOrg } |
+               ForEach-Object { $_.LastOrg } | Sort-Object -Unique)
+  if ($orgIds.Count -eq 1) { $targetOrg = $orgIds[0] }
+  elseif ($lastOrg.Count -eq 1) { $targetOrg = $lastOrg[0] }
   else { throw "Couldn't tell which organization of $(Get-AccountName $targetAccount) to use. Sign in to it once with its CLI command (claude-<name>) and try again." }
 }
 $targetWindows = @($windows | Where-Object {
   $_.LastAccount -eq $targetAccount -or (Test-Path -LiteralPath (Join-Path $_.Sessions "$targetAccount\$targetOrg") -PathType Container)
 })
+
+# --- A WSL or SSH chat ---------------------------------------------------------------------------------
+# Its conversation file isn't in .claude\projects: it stays in the WSL distro or on the remote machine, where
+# every account's chats read the same file. So handing it off only takes a sidebar entry in the target
+# account, copied from the one it has now, minus what belongs to the original window and account: its
+# running process, its connectors, its linked sessions and where its window last showed it. Inside a WSL
+# session, pass the id with WSLENV=CLAUDE_CODE_SESSION_ID or -Session.
+$wantId = if ($Session) { $Session } else { $env:CLAUDE_CODE_SESSION_ID }
+if ($wantId -and -not ($byId.Keys | Where-Object { $_ -like "$wantId*" })) {
+  $remote = @(foreach ($win in $windows) {
+    foreach ($f in @(Get-ChildItem -LiteralPath $win.Sessions -Recurse -Depth 2 -File -Filter 'local_*.json' -ErrorAction SilentlyContinue)) {
+      $o = Read-Json $f.FullName
+      if (-not $o -or -not ((Get-Prop $o 'wslConfig') -or (Get-Prop $o 'sshConfig'))) { continue }
+      $id = Get-Prop $o 'cliSessionId'
+      # the conversation's id, or the sidebar's own (local_<id>, the one the app shows)
+      if ($id -and ($id -like "$wantId*" -or (Get-Prop $o 'sessionId') -like "local_$($wantId -replace '^local_', '')*")) { [pscustomobject]@{ Id = $id; File = $f; Data = $o; When = [double](Get-Prop $o 'lastActivityAt') } }
+    }
+  })
+  if ($remote) {
+    if (@($remote | ForEach-Object { $_.Id } | Sort-Object -Unique).Count -gt 1) { throw "'$wantId' matches more than one chat; give more of the id." }
+    $chat = $remote | Sort-Object When -Descending | Select-Object -First 1
+    $wsl = Get-Prop $chat.Data 'wslConfig'
+    $where = if ($wsl) { "WSL ($($wsl.distro))" } else { "SSH ($($chat.Data.sshConfig.sshHost))" }
+    Write-Host ''
+    Write-Host "Handing off: $(Get-Prop $chat.Data 'title')" -ForegroundColor Cyan
+    Write-Host "  A $where chat in $(Get-Prop $chat.Data 'cwd'). Its conversation file stays where it is; only the sidebar entry is copied." -ForegroundColor DarkGray
+    $transcript = Get-Prop $chat.Data 'sshRemoteTranscriptPath'
+    if ($wsl -and $transcript) {
+      $unc = "\\wsl.localhost\$($wsl.distro)$($transcript -replace '/', '\')"
+      if (-not (Test-Path -LiteralPath $unc)) { Write-Host "  (Couldn't see the conversation file at $unc. Start the distro and check that it's there.)" -ForegroundColor Yellow }
+    }
+    if (-not $targetWindows) { throw "No Claude Desktop window of $(Get-AccountName $targetAccount) found. Open its window and sign in once, then try again." }
+    $ownState = @('sshRemoteProcessId', 'sshReattach', 'remoteMcpServersConfig', 'servedConnectorCalls', 'connectorKeyHolders',
+                  'sideSessionNotes', 'chromeTabGroupId', 'lastFocusedAt')
+    $text = Get-JsonWithout (Get-Content -LiteralPath $chat.File.FullName -Raw -Encoding UTF8) $ownState
+    $check = try { $text | ConvertFrom-Json } catch { $null }
+    if (-not $check -or (Get-Prop $check 'cliSessionId') -ne $chat.Id -or -not ((Get-Prop $check 'wslConfig') -or (Get-Prop $check 'sshConfig'))) {
+      throw "Couldn't prepare a copy of this chat's sidebar entry (it looks different from what this script expects). Nothing was written."
+    }
+    $name = $chat.File.Name
+    $entryId = $name.Substring(6, $name.Length - 11)
+    $addedAny = $false
+    foreach ($win in $targetWindows) {
+      $dir = Join-Path $win.Sessions "$targetAccount\$targetOrg"
+      $label = "  $($win.Title), organization $($targetOrg.Substring(0, 8)):"
+      $there = @(Get-ChildItem -LiteralPath $dir -File -Filter 'local_*.json' -ErrorAction SilentlyContinue |
+                 Where-Object { (Get-Prop (Read-Json $_.FullName) 'cliSessionId') -eq $chat.Id })
+      if ($there) { Write-Host "$label already has it"; continue }
+      if ((Test-Path -LiteralPath (Join-Path $dir "deleted_$entryId")) -or (Test-Path -LiteralPath (Join-Path $dir "deleted_$($chat.Id)"))) {
+        Write-Host "$label left out: you deleted this chat there" -ForegroundColor Yellow; continue
+      }
+      if (-not $DryRun) {
+        if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+        Write-Utf8 (Join-Path $dir $name) $text
+      }
+      $addedAny = $true
+      Write-Host "$label $(if ($DryRun) { '[dry run] would add it' } else { 'added' })" -ForegroundColor Green
+    }
+    Write-Host ''
+    if ($DryRun) { Write-Host 'Dry run: nothing was written.' -ForegroundColor Yellow; exit 0 }
+    if (-not $addedAny) { Write-Host 'Nothing to add: that account already lists this chat.' -ForegroundColor Green; exit 0 }
+    Write-Host 'Next:' -ForegroundColor Green
+    Write-Host '  1. Send no more messages to this chat in the window you are leaving.'
+    Write-Host "  2. If $(($targetWindows | ForEach-Object { $_.Title }) -join ' / ') is open, quit it (system tray icon > Quit) and open it again."
+    Write-Host '  3. In its Code tab, the chat is in the sidebar under the same folder. Click it and continue.'
+    Write-Host '  Both accounts now list the same conversation file, so to come back just switch windows again; no copy goes stale.' -ForegroundColor DarkGray
+    exit 0
+  }
+}
 
 # --- Which conversation -------------------------------------------------------------------------------
 # -Session wins. Inside a Claude session the id is in CLAUDE_CODE_SESSION_ID. Otherwise: the newest one here.
