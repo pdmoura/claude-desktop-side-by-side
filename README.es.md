@@ -29,6 +29,7 @@ Se acabó cerrar sesión y volver a entrar para cambiar de cuenta.
 - Cada perfil es una instancia separada de Claude Desktop, abierta con la opción `--user-data-dir` de Electron, así que tiene **su propio inicio de sesión, configuración e historial**. Tu Claude Desktop normal no se modifica y sigue siendo tu cuenta "principal".
 - El ícono de color se genera **en tu computadora**, a partir de tu Claude instalado, cambiando su tono. No se descarga nada.
 - En Windows, el lanzador también le da a la ventana del perfil su propia identidad en la barra de tareas (AppUserModelID), para que tenga su propio botón de color.
+- En Windows, los accesos directos inician el lanzador a través de `claude-profile.exe`, un programa de 5 KB que el instalador crea con el compilador de C# que ya viene con Windows. Inicia el lanzador sin ventana de consola, así que ninguna ventana de terminal se abre ni parpadea, aunque Windows Terminal sea la terminal predeterminada. Si no se puede crear, o Windows lo bloquea (por ejemplo, con Control inteligente de aplicaciones activado), los accesos directos inician PowerShell directamente, como antes.
 
 ---
 
@@ -97,7 +98,7 @@ El instalador también copia los scripts a `%LOCALAPPDATA%\ClaudeProfiles\` y co
 - Abre cada cuenta desde su acceso directo. La app principal y todos los perfiles pueden estar abiertos al mismo tiempo.
 - **Barra de tareas:** unos segundos después de abrirlo, el botón del perfil en la barra de tareas cambia a su color y se separa del botón de Claude principal.
 - **Anclarlo:** abre el menú **Inicio**, haz clic derecho en **Claude (Work)** y elige **Anclar a la barra de tareas** (o arrastra el acceso directo del escritorio a la barra de tareas). El botón anclado mantiene el color y abre ese perfil. Con el perfil abierto, su ventana tiene su propio botón de color junto al botón anclado. No ancles el botón de la ventana abierta: ese botón anclado no abriría el perfil.
-- **¿Lo anclaste con una versión anterior?** Desánclalo y vuelve a anclarlo desde el menú Inicio, como arriba.
+- **¿Lo instalaste con una versión anterior?** Si una ventana de terminal queda abierta mientras el perfil está abierto, vuelve a ejecutar la línea de instalación con el mismo nombre y color: actualiza los accesos directos. Después desancla el perfil y vuelve a anclarlo desde el menú Inicio, como arriba.
 - Si la ventana de un perfil se abrió de otra forma (no desde su acceso directo o botón anclado), puede mostrar el ícono predeterminado. Ábrelo de nuevo desde el acceso directo para corregirlo.
 
 ### Otros comandos
@@ -110,6 +111,12 @@ powershell -ExecutionPolicy Bypass -File $cp -Install -Name Trabajo -Color purpl
 powershell -ExecutionPolicy Bypass -File $cp -Uninstall -Name Trabajo                # quitar accesos directos, mantener la sesión
 powershell -ExecutionPolicy Bypass -File $cp -Uninstall -Name Trabajo -RemoveData    # quitar todo lo de ese perfil
 powershell -ExecutionPolicy Bypass -File $cp -Name Trabajo -OpenUrl "claude://..."   # enviar un enlace de inicio de sesión a ese perfil
+```
+
+Para abrir un perfil desde una terminal de WSL (la terminal queda libre enseguida):
+
+```bash
+"$(wslpath "$(powershell.exe -NoProfile -Command '[Console]::OutputEncoding = [Text.Encoding]::UTF8; $env:LOCALAPPDATA' | tr -d '\r')")/ClaudeProfiles/claude-profile.exe" -Name Trabajo
 ```
 
 Cierra la ventana del perfil (y sal de él desde la bandeja del sistema) antes de desinstalarlo. Ejecuta estos comandos en PowerShell abierto desde el menú Inicio, no en una terminal dentro de Claude Desktop (consulta [Instalar un perfil](#install-windows)).
@@ -176,7 +183,7 @@ claude-handoff -Install                         # añadir /handoff a todas las c
 
 | | Ubicación |
 |---|---|
-| Scripts e íconos | `%LOCALAPPDATA%\ClaudeProfiles\` |
+| Scripts, lanzador (`claude-profile.exe`) e íconos | `%LOCALAPPDATA%\ClaudeProfiles\` |
 | Datos del perfil (versión de la Store) | `%LOCALAPPDATA%\Packages\Claude_<id>\LocalCache\Roaming\Claude-<Nombre>` (Windows redirige los datos de las apps de la Store) |
 | Datos del perfil (instalador clásico) | `%APPDATA%\Claude-<Nombre>` |
 | Conversaciones de Claude Code en la app (todas las ventanas) | `%USERPROFILE%\.claude\projects` |
