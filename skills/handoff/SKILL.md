@@ -25,6 +25,12 @@ account's desktop sidebar. It works in every direction.
      `powershell -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\ClaudeProfiles\claude-handoff.ps1" -To <target> -Path "<working directory>"`
    - Bash tool (Git Bash):
      `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$LOCALAPPDATA/ClaudeProfiles/claude-handoff.ps1" -To <target> -Path "$PWD"`
+   - Bash tool inside WSL (the session's folder is a Linux path): pass the session through `WSLENV`
+     and leave out `-Path`:
+     `WSLENV=CLAUDE_CODE_SESSION_ID:CLAUDE_CODE_ACCOUNT_UUID powershell.exe -NoProfile -ExecutionPolicy Bypass -Command '& "$env:LOCALAPPDATA\ClaudeProfiles\claude-handoff.ps1" -To <target>'`
+   A WSL or SSH chat's conversation stays in WSL or on the remote machine, where every account reads the
+   same file, so its handoff only adds the chat to the target account's sidebar (it shows "Handing off: ...").
+   There's nothing to sync back: to return, the user just switches windows; `refresh` doesn't apply.
 
 3. **Tell the user the result**: where it was copied, which sidebars got it, and the "Next" (or, for a
    refresh, "In sync") steps the script printed. After a refresh the user may keep going here; messages
