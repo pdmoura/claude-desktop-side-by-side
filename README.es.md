@@ -251,7 +251,8 @@ El color es un cambio de tono del logo de Claude, así que conserva su brillo y 
 
 - No oficial: una actualización de Claude Desktop podría cambiar este comportamiento.
 - Cada perfil es una instancia completa de la app, así que usa tanta memoria como una segunda ventana de Claude.
-- Windows: Alt+Tab puede seguir mostrando el ícono predeterminado de Claude. Un pequeño proceso oculto de PowerShell se ejecuta unos segundos al abrir un perfil (para poner el ícono de la barra de tareas) y luego se cierra.
+- Windows: Alt+Tab puede seguir mostrando el ícono predeterminado de Claude.
+- Windows: mientras un perfil está abierto, un pequeño proceso oculto de PowerShell queda en segundo plano. Pone el ícono de la barra de tareas y vuelve a abrir el perfil cuando una actualización de Claude Desktop lo cierra: Claude se actualiza solo después de un tiempo inactivo, lo que cierra todas las ventanas de Claude, pero solo la principal se vuelve a abrir sola. Cuando cierras el perfil tú mismo, el proceso termina unos 2 minutos después.
 - `/handoff` depende de formatos internos de Claude que no están documentados, y sus copias son instantáneas: consulta [/handoff](#handoff).
 - macOS: consulta [Qué esperar](#what-to-expect).
 

@@ -177,6 +177,32 @@ function Get-Claude {
   [pscustomobject]@{ Exe = $exe; Package = $pkg; IconSource = $iconSource }
 }
 
+# Which Claude Desktop build is installed: the Store package version, or the classic installer's app-<version> exe.
+function Get-ClaudeBuild {
+  try {
+    $c = Get-Claude
+    if ($c.Package) { [string]$c.Package.Version } else { $c.Exe }
+  } catch { $null }                                            # e.g. while Windows is swapping the package
+}
+
+# Claude Desktop updates itself in the background (after some idle time). Windows then closes every Claude window,
+# this profile's too, but only the main app reopens itself. Wait while the profile runs; once it has closed, report
+# whether Claude's build changed within the next ~2 minutes: then an update closed it, not the user.
+function Test-ClosedByUpdate {
+  $build = Get-ClaudeBuild
+  while ((Get-ProfileProcessIds $DataDir).Count) {
+    Start-Sleep -Seconds 15
+    $now = Get-ClaudeBuild
+    if ($now) { $build = $now }                                # an update staged while running doesn't count
+  }
+  for ($i = 0; $i -lt 24; $i++) {
+    $now = Get-ClaudeBuild
+    if ($now -and $build -and $now -ne $build) { return $true }
+    Start-Sleep -Seconds 5
+  }
+  $false
+}
+
 function Get-ProfileProcessIds([string]$dir) {
   $pattern = 'user-data-dir="?' + [regex]::Escape($dir) + '("|\s|$)'
   @(Get-CimInstance Win32_Process -Filter "Name='Claude.exe'" |
@@ -353,6 +379,13 @@ switch ($PSCmdlet.ParameterSetName) {
     }
     Start-Sleep -Seconds 6                                      # second pass in case the main window replaced a splash
     if ($pids.Count) { [void][ClaudeProfilesNative]::BrandWindows($pids, $AppId, $IconPath) }
+
+    # Stay in the background and reopen the profile if a Claude update closes it (one watcher per profile).
+    $watch = New-Object System.Threading.Mutex($false, "Local\ClaudeProfiles.$Name.Watch")
+    if (-not $watch.WaitOne(0)) { return }                      # another launcher already watches this profile
+    $reopen = Test-ClosedByUpdate
+    $watch.ReleaseMutex(); $watch.Dispose()                     # free it before the new launcher takes over
+    if ($reopen) { Start-Process -FilePath 'powershell.exe' -ArgumentList $LaunchArgs -WindowStyle Hidden }
   }
 
   'Uninstall' {

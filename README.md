@@ -248,7 +248,8 @@ The color is a hue shift of the Claude logo, so it keeps Claude's brightness and
 
 - Unofficial: a Claude Desktop update could change how this behaves.
 - Each profile is a full app instance, so it uses as much memory as a second Claude window would.
-- Windows: Alt+Tab may still show the default Claude icon. A small hidden PowerShell process runs for a few seconds when a profile opens (to set the taskbar icon), then exits.
+- Windows: Alt+Tab may still show the default Claude icon.
+- Windows: while a profile is open, a small hidden PowerShell process stays in the background. It sets the taskbar icon, and it reopens the profile when a Claude Desktop update closes it: Claude updates itself after some idle time, which closes every Claude window, but only the main one reopens by itself. When you close the profile yourself, the process exits about 2 minutes later.
 - `/handoff` relies on undocumented Claude storage formats, and its copies are snapshots: see [/handoff](#handoff).
 - macOS: see [What to expect](#what-to-expect).
 
